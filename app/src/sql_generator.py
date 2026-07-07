@@ -1,9 +1,45 @@
-def generate_sql_from_question(question: str) -> str:
-    """Version temporaire sans LLM.
+from __future__ import annotations
 
-    Cette fonction permet de tester le prototype avant d'integrer un modele IA.
-    Ensuite, elle pourra etre remplacee par un appel a Ollama ou a une API LLM.
-    """
+import os
+
+from src.llm_sql_generator import generate_sql_with_llm, SCHEMA_CONTEXT
+
+DEFAULT_MODE = "rules"
+
+
+def generate_sql_from_question(question: str) -> dict:
+    """Génère une requête SQL et renvoie des métadonnées selon le mode configuré."""
+    mode = os.getenv("SQL_GENERATION_MODE", DEFAULT_MODE).lower().strip()
+    metadata = {
+        "mode_demande": mode,
+        "source_reelle": "rules",
+        "fallback_utilise": "non",
+        "erreur_llm": None,
+        "sql": None,
+    }
+
+    if mode == "llm":
+        disable_fallback = os.getenv("DISABLE_LLM_FALLBACK", "false").lower().strip() == "true"
+        try:
+            sql = generate_sql_with_llm(question, SCHEMA_CONTEXT)
+            metadata["sql"] = sql
+            metadata["source_reelle"] = "gemini_api"
+        except Exception as exc:
+            metadata["erreur_llm"] = str(exc)
+            if disable_fallback:
+                metadata["fallback_utilise"] = "non"
+                metadata["source_reelle"] = "gemini_api"
+                raise
+            metadata["fallback_utilise"] = "oui"
+            metadata["source_reelle"] = "rules_fallback"
+            metadata["sql"] = generate_sql_from_question_rules(question)
+    else:
+        metadata["sql"] = generate_sql_from_question_rules(question)
+
+    return metadata
+
+
+def generate_sql_from_question_rules(question: str) -> str | None:
     q = question.lower()
 
     if "chiffre" in q or "revenu" in q or "ventes par mois" in q:

@@ -1,6 +1,6 @@
 import pandas as pd
 from sqlalchemy import text
-from .db_connection import get_engine
+from src.db_connection import get_engine
 
 
 def execute_query(sql: str) -> pd.DataFrame:

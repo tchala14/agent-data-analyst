@@ -18,7 +18,7 @@ services:
     image: postgres:16
     container_name: agent_data_analyst_db
     ports:
-      - "5432:5432"
+      - "5433:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}

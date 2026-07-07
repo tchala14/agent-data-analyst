@@ -2,81 +2,110 @@
 
 ## 1. Présentation générale
 
-Ce projet est un prototype d'agent d'analyse décisionnelle basé sur Streamlit et PostgreSQL. Il permet à un utilisateur de poser une question en langage naturel, de générer une requête SQL, de l'exécuter sur une base de données de ventes, puis d'afficher les résultats et une interprétation simple.
+Ce projet est un prototype d'agent d'analyse décisionnelle universitaire construit avec Streamlit et PostgreSQL. Il permet à l'utilisateur de poser des questions en langage naturel sur des données de ventes et de générer automatiquement des requêtes SQL pour analyser ces données.
 
 ## 2. Objectifs du prototype
 
-- Démontrer une interface utilisateur simple pour l'analyse de données.
-- Générer automatiquement des requêtes SQL à partir de questions en langage naturel.
-- Assurer une validation de sécurité pour éviter l'exécution de requêtes dangereuses.
-- Exécuter les requêtes dans une base PostgreSQL et présenter les résultats.
-- Afficher une visualisation automatique si possible.
+- Fournir une interface web simple pour interroger des données.
+- Transformer une question en langage naturel en requête SQL.
+- Assurer une protection minimale contre les requêtes SQL dangereuses.
+- Exécuter les requêtes sur une base de données PostgreSQL locale.
+- Présenter les résultats sous forme de tableau et de graphique.
+- Préparer une architecture flexible pour l’intégration future d’un LLM.
 
-## 3. Architecture et flux d'exécution
+## 3. Architecture du projet
 
 ### 3.1. Composants principaux
 
 - `app/app.py`
-  - Interface Streamlit.
-  - Collecte la question de l'utilisateur.
-  - Appelle la génération SQL, la validation, l'exécution et l'interprétation.
-  - Affiche les résultats et génère une visualisation avec Plotly.
+  - Application Streamlit.
+  - Affiche le formulaire de question et une barre latérale.
+  - Propose des questions analytiques prédéfinies.
+  - Conserve l'historique des questions de la session.
+  - Ordonne le flux : génération SQL, validation, exécution, interprétation, visualisation.
 
 - `app/src/sql_generator.py`
-  - Génération de requêtes SQL depuis la question.
-  - Prototype non basé sur un LLM, adapté à des questions ciblées.
+  - Point d'entrée unique pour la génération SQL.
+  - Lit la variable d'environnement `SQL_GENERATION_MODE`.
+  - Mode `rules` : génération statique par règles.
+  - Mode `llm` : appel fonctionnel au module `llm_sql_generator.py`.
+  - Fallback automatique vers le mode `rules` en cas d'échec du mode LLM.
+
+- `app/src/llm_sql_generator.py`
+  - Nouvelle couche pour l'intégration Gemini API.
+  - Fournit `generate_sql_with_llm(question, schema_context)`.
+  - Appelle uniquement l'endpoint Gemini et parse une réponse JSON stricte.
 
 - `app/src/sql_validator.py`
-  - Vérifie que la requête SQL commence par `SELECT`.
+  - Valide la requête SQL avant exécution.
+  - Autorise uniquement les requêtes commençant par `SELECT`.
   - Bloque les mots-clés dangereux (`INSERT`, `UPDATE`, `DELETE`, `DROP`, etc.).
+  - Empêche plusieurs requêtes dans un seul envoi.
   - Ajoute une clause `LIMIT` si elle manque.
 
 - `app/src/query_executor.py`
-  - Exécute la requête SQL avec SQLAlchemy.
+  - Exécute la requête validée via SQLAlchemy.
   - Retourne un `pandas.DataFrame`.
 
 - `app/src/result_interpreter.py`
-  - Produit une interprétation sommaire des résultats.
-  - Indique le nombre de lignes/colonnes et la valeur maximale d'une colonne numérique.
+  - Analyse basique du résultat.
+  - Informe sur le nombre de lignes et colonnes.
+  - Donne une observation simple sur la colonne numérique la plus élevée.
+- `app/src/sql_explainer.py`
+  - Nouveau module d’explication SQL.
+  - Fournit une description simple en français de la requête générée.
+  - Prend en charge les cas `SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `GROUP BY`, `ORDER BY`, `LIMIT`, `JOIN`, `WHERE`.
+- `app/src/llm_sql_generator.py`
+  - Intégration prête pour Gemini API en ligne.
+  - Utilise `urllib.request` et la variable `GEMINI_API_KEY`.
+  - Génère une réponse JSON stricte contenant `sql`, `explanation` et `confidence`.
+  - Fallback automatique vers le mode `rules` en cas d'absence de clé API, d'erreur Gemini ou de JSON invalide.
+- `app/src/llm_result_interpreter.py`
+  - Nouveau module d'interprétation LLM des résultats.
+  - En mode `llm`, appelle Gemini pour produire une interprétation analytique métier à partir du DataFrame retourné.
+  - Limite le prompt à 20 lignes maximum, n'envoie que des colonnes, types, aperçu et statistiques numériques.
+  - Fallback vers l’interpréteur local existant si Gemini échoue, sauf si `DISABLE_LLM_INTERPRETATION_FALLBACK=true`.
 
 - `app/src/db_connection.py`
-  - Crée et configure le moteur SQLAlchemy.
-  - Lit les informations de connexion depuis les variables d'environnement.
+  - Crée le moteur SQLAlchemy avec les paramètres PostgreSQL.
+  - Lit les variables d'environnement de connexion.
 
 ### 3.2. Flux global
 
-1. L'utilisateur saisit une question dans Streamlit.
-2. Le module `sql_generator.py` produit une requête SQL.
-3. Le module `sql_validator.py` valide la requête et ajoute un `LIMIT` si nécessaire.
-4. Le module `query_executor.py` exécute la requête dans PostgreSQL.
-5. Les résultats sont affichés dans l'interface.
-6. Le module `result_interpreter.py` génère un résumé simple.
-7. Une visualisation automatique est affichée si la table contient au moins une colonne texte et une colonne numérique.
+1. L'utilisateur saisit une question ou charge une question prédéfinie.
+2. `sql_generator.py` génère une requête SQL selon le mode configuré.
+3. `sql_validator.py` vérifie la requête et ajoute un `LIMIT` si nécessaire.
+4. `query_executor.py` exécute la requête dans PostgreSQL.
+5. Les résultats sont affichés dans Streamlit.
+6. `result_interpreter.py` ajoute une interprétation textuelle.
+7. Si possible, une visualisation Plotly est affichée.
 
 ## 4. Infrastructure Docker
 
 ### 4.1. `Dockerfile`
 
 - Base : `python:3.11-slim`
-- Installation des dépendances listées dans `app/requirements.txt`
-- Copie de l'application dans `/app`
-- Exposition du port `8501`
-- Lancement de Streamlit sur `0.0.0.0:8501`
+- copie de `app/requirements.txt`
+- installation des dépendances Python
+- copie de l'application `app/`
+- exposition du port `8501`
+- exécution de Streamlit sur `0.0.0.0:8501`
 
 ### 4.2. `docker-compose.yml`
 
-Services définis :
+Services :
 
 - `app`
-  - Construction depuis le `Dockerfile`.
-  - Porte exposée : `8501:8501`.
-  - Dépend de `db`.
+  - construit l'image à partir du `Dockerfile`
+  - expose `8501:8501`
+  - monte `app`, `docs`, `tests`
+  - dépend de `db`
 
 - `db`
-  - Image `postgres:16`.
-  - Expose `5432:5432`.
-  - Initialise la base avec `database/init.sql`.
-  - Healthcheck PostgreSQL configuré.
+  - image `postgres:16`
+  - expose `5432:5432`
+  - initialise la base via `database/init.sql`
+  - healthcheck PostgreSQL
 
 ### 4.3. Variables d'environnement
 
@@ -91,11 +120,13 @@ Fichier d'exemple : `.env.example`
 - `DB_USER=stage_user`
 - `DB_PASSWORD=stage_password`
 
-## 5. Base de données
+Le fichier `.env` présent est cohérent avec cette configuration.
+
+## 5. Base de données et données de test
 
 ### 5.1. Schéma
 
-Le script `database/init.sql` crée les tables suivantes :
+`database/init.sql` crée cinq tables :
 
 - `categories`
 - `customers`
@@ -103,16 +134,30 @@ Le script `database/init.sql` crée les tables suivantes :
 - `orders`
 - `order_items`
 
-### 5.2. Données de test
+Les clés étrangères sont :
+
+- `orders.customer_id` → `customers.customer_id`
+- `order_items.order_id` → `orders.order_id`
+- `order_items.product_id` → `products.product_id`
+- `products.category_id` → `categories.category_id`
+
+### 5.2. Données présentes
 
 - Catégories : Ordinateurs, Accessoires, Logiciels, Services.
-- Clients : Plusieurs clients de Canada, France et Haïti.
-- Produits : Gamme de hardware, accessoires et services.
-- Commandes et lignes de commande pour simuler des ventes.
+- Clients : Alpha Inc., Nordik SARL, Caribe Trading, TechVision, DataPlus.
+- Produits : plusieurs références avec prix unitaires.
+- Commandes et lignes de commandes pour simuler des ventes.
 
-## 6. Dépendances
+## 6. Documentation de support
 
-Liste des dépendances Python :
+- `docs/questions_tests.md` : listes des questions de test, intentions analytiques, requêtes attendues et résultats attendus.
+- `docs/schema_context.md` : description des tables, colonnes et relations pour guider une future intégration LLM.
+
+Ces documents sont cohérents avec le schéma de `database/init.sql`.
+
+## 7. Dépendances
+
+Dépendances Python actuelles :
 
 - `streamlit==1.41.1`
 - `pandas==2.2.3`
@@ -121,53 +166,114 @@ Liste des dépendances Python :
 - `plotly==5.24.1`
 - `python-dotenv==1.0.1`
 
-## 7. Mode d'emploi
+## 8. Mode d'emploi
 
-### 7.1. Lancer le prototype
+### 8.1. Lancer le prototype
 
 ```bash
 docker compose up --build
 ```
 
-Puis ouvrir : `http://localhost:8501`
+Puis ouvrir `http://localhost:8501`.
 
-### 7.2. Arrêter le prototype
+### 8.2. Arrêter le prototype
 
 ```bash
 docker compose down
 ```
 
-### 7.3. Réinitialiser la base de données
+### 8.3. Réinitialiser la base de données
 
 ```bash
 docker compose down -v
 docker compose up --build
 ```
 
-## 8. Points forts
+### 8.4. Mode de génération SQL
 
-- Prototype léger et facilement déployable.
-- Séparation claire entre génération SQL, validation, exécution et interprétation.
-- Base de données de test auto-initialisée.
-- Visualisation automatique avec Plotly.
+La variable d'environnement `SQL_GENERATION_MODE` contrôle le comportement :
 
-## 9. Limitations et améliorations possibles
+- `rules` : mode par défaut, génération par règles statiques.
+- `llm` : tentative de génération via `app/src/llm_sql_generator.py`.
 
-### 9.1. Limitations actuelles
+En mode `llm`, si la génération échoue ou est non reconnue, le flux retombe sur le mode `rules`.
 
-- Le générateur SQL est basé sur des règles statiques et couvre un sous-ensemble de requêtes.
-- Le validateur autorise uniquement `SELECT` et effectue un filtrage basique.
-- L'interprétation des résultats est minimale.
-- Aucune gestion avancée des erreurs métier ou des requêtes complexes.
+## 9. Points forts
 
-### 9.2. Recommandations d'amélioration
+- Application Streamlit simple et fonctionnelle.
+- Système de questions pré-définies et d'historique de session.
+- Validation SQL sûre pour limiter les exécutions dangereuses.
+- Architecture LLM optionnelle implémentée sans dépendance externe.
+- Comportement résilient avec fallback vers les règles.
+- Base PostgreSQL initialisée automatiquement via Docker.
+- Tests unitaires simples pour le générateur et le validateur.
 
-- Intégrer un vrai modèle de génération de requêtes SQL (LLM ou moteur dédié).
-- Ajouter une gestion des sessions et des historiques de requêtes.
-- Améliorer la validation SQL avec un parseur SQL plus robuste.
-- Enrichir l'interface utilisateur avec des filtres, des templates de questions, et des tableaux de bord.
-- Ajouter des tests unitaires et des tests d'intégration.
+## 10. Tests et validation
 
-## 10. Conclusion
+Tests ajoutés dans `tests/test_sql_components.py` :
 
-Ce projet est un bon prototype de démonstration pour un assistant d'analyse de données. Il combine une application web simple, une base PostgreSQL initialisée automatiquement et un pipeline de transformation question → SQL → résultats. Avec quelques évolutions, il peut devenir un outil utile pour l'exploration de données et la génération de rapports.
+- génération SQL en mode `rules`
+- génération SQL en mode `llm`
+- fallback LLM vers `rules` en cas d'erreur
+- validation SQL refuse les requêtes non-SELECT
+- ajout automatique de `LIMIT` lorsque nécessaire
+
+Découverte et exécution des tests :
+
+- `python3 -m unittest discover -s tests -p "test_*.py" -v`
+- 22 tests découverts
+- 22 tests réussis
+- 0 tests échoués
+- 0 erreurs
+
+Compilations Python exécutées :
+
+```bash
+python3 -m py_compile app/app.py app/src/sql_generator.py app/src/llm_sql_generator.py app/src/sql_explainer.py app/src/sql_validator.py app/src/result_interpreter.py app/src/query_executor.py
+```
+
+Commandes Docker validées :
+
+- `SQL_GENERATION_MODE=rules docker compose up --build`
+  - image construite
+  - services `db` et `app` démarrés
+  - `db` healthy
+  - `app` accessible sur `http://0.0.0.0:8501`
+
+- `SQL_GENERATION_MODE=llm GEMINI_API_KEY= docker compose up --build`
+  - image construite
+  - services démarrés
+  - fallback LLM vers rules couvert
+  - `app` accessible sur `http://0.0.0.0:8501`
+
+- `docker compose up --build`
+  - clé Gemini détectée dans `.env`
+  - image construite
+  - services démarrés
+  - `app` accessible sur `http://0.0.0.0:8501`
+
+## 11. Modifications récentes
+
+- `app/app.py` : questions prédéfinies, historique de session, messages d'erreur améliorés.
+- `app/src/sql_generator.py` : mode `rules` / `llm`, fallback automatique.
+- `app/src/llm_sql_generator.py` : intégration Gemini API via urllib, sans simulateur.
+- `app/src/result_interpreter.py` : interprétation francophone des résultats de DataFrame.
+- `app/src/sql_explainer.py` : explication en français des requêtes SQL générées.
+- `app/src/query_executor.py`, `app/src/db_connection.py` : import standardisé et exécution SQL.
+- `docs/schema_context.md` : contexte schéma pour LLM.
+- `docs/questions_tests.md` : plan de tests de questions SQL.
+- `tests/test_sql_components.py` : tests unitaires de base.
+- `tests/test_llm_sql_generator.py` : tests unitaires Gemini JSON valide, invalide et gestion d'absence de clé.
+- `tests/test_result_interpreter.py` : tests unitaires d’interprétation de données.
+- `tests/test_sql_explainer.py` : tests unitaires d’explication SQL.
+
+## 12. Limitations et pistes d'évolution
+
+- L'intégration LLM reste préparatoire et n'utilise pas de vraie API.
+- Le générateur actuel couvre un ensemble limité de questions.
+- L'interprétation des résultats reste simpliste.
+- Il est recommandé d'ajouter du parsing SQL et des tests d'intégration.
+
+## 13. Conclusion
+
+La version actuelle est stabilisée et cohérente. Le projet garde une architecture simple tout en étant prêt pour une future évolution vers un générateur SQL plus intelligent.
