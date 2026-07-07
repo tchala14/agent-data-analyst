@@ -1,9 +1,11 @@
 # Environnement local
 .env
+.Rhistory
 
 # Python
 __pycache__/
 *.pyc
+.pytest_cache/
 .venv/
 venv/
 

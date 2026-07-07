@@ -9,6 +9,7 @@ FORBIDDEN_KEYWORDS = [
     "DROP",
     "ALTER",
     "CREATE",
+    "REPLACE",
     "TRUNCATE",
     "GRANT",
     "REVOKE",

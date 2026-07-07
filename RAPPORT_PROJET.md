@@ -2,16 +2,25 @@
 
 ## 1. Présentation générale
 
-Ce projet est un prototype d'agent d'analyse décisionnelle universitaire construit avec Streamlit et PostgreSQL. Il permet à l'utilisateur de poser des questions en langage naturel sur des données de ventes et de générer automatiquement des requêtes SQL pour analyser ces données.
+Agent Data Analyst est un prototype universitaire d'analyse décisionnelle construit avec Streamlit, PostgreSQL et Docker. L'utilisateur pose une question en langage naturel sur des données de ventes, puis l'application génère une requête SQL, la valide, l'exécute sur PostgreSQL, affiche les résultats, produit une interprétation analytique et propose une visualisation simple.
+
+Le projet supporte deux modes de génération SQL :
+
+- `rules` : génération locale déterministe par règles.
+- `llm` : génération via Gemini API.
+
+Le mode `rules` reste disponible et sert aussi de fallback de robustesse lorsque Gemini est indisponible ou retourne une réponse inexploitable.
 
 ## 2. Objectifs du prototype
 
-- Fournir une interface web simple pour interroger des données.
+- Fournir une interface web simple pour interroger des données de ventes.
 - Transformer une question en langage naturel en requête SQL.
-- Assurer une protection minimale contre les requêtes SQL dangereuses.
-- Exécuter les requêtes sur une base de données PostgreSQL locale.
-- Présenter les résultats sous forme de tableau et de graphique.
-- Préparer une architecture flexible pour l’intégration future d’un LLM.
+- Utiliser Gemini API en mode `llm` pour générer les requêtes SQL.
+- Utiliser Gemini API en mode `llm` pour interpréter les résultats analytiques.
+- Conserver un mode `rules` fiable et démontrable sans dépendance externe.
+- Valider les requêtes SQL avant exécution.
+- Exécuter uniquement des requêtes de lecture contrôlées sur PostgreSQL.
+- Présenter les résultats sous forme de tableau, interprétation et graphique.
 
 ## 3. Architecture du projet
 
@@ -19,261 +28,138 @@ Ce projet est un prototype d'agent d'analyse décisionnelle universitaire constr
 
 - `app/app.py`
   - Application Streamlit.
-  - Affiche le formulaire de question et une barre latérale.
-  - Propose des questions analytiques prédéfinies.
-  - Conserve l'historique des questions de la session.
-  - Ordonne le flux : génération SQL, validation, exécution, interprétation, visualisation.
+  - Affiche la question utilisateur, les modes, les métadonnées, le SQL, la validation, les résultats, l'interprétation et la visualisation.
+  - Conserve l'historique de session.
+  - Orchestre le flux complet de l'application.
 
 - `app/src/sql_generator.py`
-  - Point d'entrée unique pour la génération SQL.
-  - Lit la variable d'environnement `SQL_GENERATION_MODE`.
-  - Mode `rules` : génération statique par règles.
-  - Mode `llm` : appel fonctionnel au module `llm_sql_generator.py`.
-  - Fallback automatique vers le mode `rules` en cas d'échec du mode LLM.
+  - Point d'entrée de génération SQL.
+  - Lit `SQL_GENERATION_MODE`.
+  - Utilise le mode `rules` ou le mode `llm`.
+  - Gère le fallback vers `rules` lorsque Gemini échoue, sauf si `DISABLE_LLM_FALLBACK=true`.
 
 - `app/src/llm_sql_generator.py`
-  - Nouvelle couche pour l'intégration Gemini API.
-  - Fournit `generate_sql_with_llm(question, schema_context)`.
-  - Appelle uniquement l'endpoint Gemini et parse une réponse JSON stricte.
+  - Intégration Gemini API pour la génération SQL.
+  - Appelle l'endpoint `generateContent`.
+  - Demande une réponse JSON stricte contenant `sql`, `explanation` et `confidence`.
+  - Ne contient pas de simulateur ni de mapping statique caché.
 
 - `app/src/sql_validator.py`
-  - Valide la requête SQL avant exécution.
-  - Autorise uniquement les requêtes commençant par `SELECT`.
-  - Bloque les mots-clés dangereux (`INSERT`, `UPDATE`, `DELETE`, `DROP`, etc.).
-  - Empêche plusieurs requêtes dans un seul envoi.
-  - Ajoute une clause `LIMIT` si elle manque.
+  - Autorise `SELECT` et `WITH ... SELECT`.
+  - Bloque les mots-clés dangereux.
+  - Refuse les requêtes multiples.
+  - Ajoute `LIMIT` si nécessaire.
 
 - `app/src/query_executor.py`
   - Exécute la requête validée via SQLAlchemy.
   - Retourne un `pandas.DataFrame`.
 
 - `app/src/result_interpreter.py`
-  - Analyse basique du résultat.
-  - Informe sur le nombre de lignes et colonnes.
-  - Donne une observation simple sur la colonne numérique la plus élevée.
-- `app/src/sql_explainer.py`
-  - Nouveau module d’explication SQL.
-  - Fournit une description simple en français de la requête générée.
-  - Prend en charge les cas `SUM`, `COUNT`, `AVG`, `MIN`, `MAX`, `GROUP BY`, `ORDER BY`, `LIMIT`, `JOIN`, `WHERE`.
-- `app/src/llm_sql_generator.py`
-  - Intégration prête pour Gemini API en ligne.
-  - Utilise `urllib.request` et la variable `GEMINI_API_KEY`.
-  - Génère une réponse JSON stricte contenant `sql`, `explanation` et `confidence`.
-  - Fallback automatique vers le mode `rules` en cas d'absence de clé API, d'erreur Gemini ou de JSON invalide.
+  - Produit une interprétation locale déterministe du DataFrame.
+
 - `app/src/llm_result_interpreter.py`
-  - Nouveau module d'interprétation LLM des résultats.
-  - En mode `llm`, appelle Gemini pour produire une interprétation analytique métier à partir du DataFrame retourné.
-  - Limite le prompt à 20 lignes maximum, n'envoie que des colonnes, types, aperçu et statistiques numériques.
-  - Fallback vers l’interpréteur local existant si Gemini échoue, sauf si `DISABLE_LLM_INTERPRETATION_FALLBACK=true`.
+  - Utilise Gemini API pour produire une interprétation analytique en français.
+  - Envoie un aperçu limité du DataFrame, avec colonnes, types et statistiques numériques.
+  - Bascule vers l'interpréteur local si Gemini échoue, sauf si `DISABLE_LLM_INTERPRETATION_FALLBACK=true`.
+
+- `app/src/sql_explainer.py`
+  - Explique la requête SQL en français.
 
 - `app/src/db_connection.py`
-  - Crée le moteur SQLAlchemy avec les paramètres PostgreSQL.
-  - Lit les variables d'environnement de connexion.
+  - Construit l'URL PostgreSQL à partir des variables d'environnement.
 
-### 3.2. Flux global
+## 4. Flux global
 
-1. L'utilisateur saisit une question ou charge une question prédéfinie.
-2. `sql_generator.py` génère une requête SQL selon le mode configuré.
-3. `sql_validator.py` vérifie la requête et ajoute un `LIMIT` si nécessaire.
-4. `query_executor.py` exécute la requête dans PostgreSQL.
-5. Les résultats sont affichés dans Streamlit.
-6. `result_interpreter.py` ajoute une interprétation textuelle.
-7. Si possible, une visualisation Plotly est affichée.
+1. L'utilisateur saisit une question dans Streamlit.
+2. `sql_generator.py` génère une requête en mode `rules` ou `llm`.
+3. En mode `llm`, Gemini API est appelé.
+4. Si Gemini échoue et que le fallback est autorisé, le mode `rules` prend le relais.
+5. `sql_validator.py` valide la requête.
+6. `add_limit_if_missing` limite le volume de résultats.
+7. `query_executor.py` exécute la requête dans PostgreSQL.
+8. Les résultats sont affichés dans Streamlit.
+9. `sql_explainer.py` explique la requête.
+10. `result_interpreter.py` ou `llm_result_interpreter.py` interprète les résultats.
+11. Une visualisation Plotly est générée lorsque les colonnes le permettent.
 
-## 4. Infrastructure Docker
+## 5. Docker et environnement
 
-### 4.1. `Dockerfile`
+Le projet utilise :
 
-- Base : `python:3.11-slim`
-- copie de `app/requirements.txt`
-- installation des dépendances Python
-- copie de l'application `app/`
-- exposition du port `8501`
-- exécution de Streamlit sur `0.0.0.0:8501`
+- `Dockerfile` pour construire l'application Streamlit.
+- `docker-compose.yml` pour lancer `app` et `db`.
+- PostgreSQL 16 pour la base de données.
+- `database/init.sql` pour initialiser le schéma et les données.
+- `.env.example` comme modèle de configuration.
 
-### 4.2. `docker-compose.yml`
+Le fichier `.env` doit rester local et ne doit jamais être versionné.
 
-Services :
+## 6. Variables importantes
 
-- `app`
-  - construit l'image à partir du `Dockerfile`
-  - expose `8501:8501`
-  - monte `app`, `docs`, `tests`
-  - dépend de `db`
+- `SQL_GENERATION_MODE=rules|llm`
+- `GEMINI_API_KEY=`
+- `GEMINI_MODEL=gemini-2.5-flash-lite`
+- `DISABLE_LLM_FALLBACK=false`
+- `DISABLE_LLM_INTERPRETATION_FALLBACK=false`
+- `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`
 
-- `db`
-  - image `postgres:16`
-  - expose `5432:5432`
-  - initialise la base via `database/init.sql`
-  - healthcheck PostgreSQL
+`DISABLE_LLM_FALLBACK=true` permet de vérifier que Gemini est réellement utilisé, car l'application échoue clairement au lieu de retomber silencieusement sur `rules`.
 
-### 4.3. Variables d'environnement
+## 7. Tests et validation
 
-Fichier d'exemple : `.env.example`
-
-- `POSTGRES_DB=sales_db`
-- `POSTGRES_USER=stage_user`
-- `POSTGRES_PASSWORD=stage_password`
-- `DB_HOST=db`
-- `DB_PORT=5432`
-- `DB_NAME=sales_db`
-- `DB_USER=stage_user`
-- `DB_PASSWORD=stage_password`
-
-Le fichier `.env` présent est cohérent avec cette configuration.
-
-## 5. Base de données et données de test
-
-### 5.1. Schéma
-
-`database/init.sql` crée cinq tables :
-
-- `categories`
-- `customers`
-- `products`
-- `orders`
-- `order_items`
-
-Les clés étrangères sont :
-
-- `orders.customer_id` → `customers.customer_id`
-- `order_items.order_id` → `orders.order_id`
-- `order_items.product_id` → `products.product_id`
-- `products.category_id` → `categories.category_id`
-
-### 5.2. Données présentes
-
-- Catégories : Ordinateurs, Accessoires, Logiciels, Services.
-- Clients : Alpha Inc., Nordik SARL, Caribe Trading, TechVision, DataPlus.
-- Produits : plusieurs références avec prix unitaires.
-- Commandes et lignes de commandes pour simuler des ventes.
-
-## 6. Documentation de support
-
-- `docs/questions_tests.md` : listes des questions de test, intentions analytiques, requêtes attendues et résultats attendus.
-- `docs/schema_context.md` : description des tables, colonnes et relations pour guider une future intégration LLM.
-
-Ces documents sont cohérents avec le schéma de `database/init.sql`.
-
-## 7. Dépendances
-
-Dépendances Python actuelles :
-
-- `streamlit==1.41.1`
-- `pandas==2.2.3`
-- `SQLAlchemy==2.0.36`
-- `psycopg2-binary==2.9.10`
-- `plotly==5.24.1`
-- `python-dotenv==1.0.1`
-
-## 8. Mode d'emploi
-
-### 8.1. Lancer le prototype
+Commande de test :
 
 ```bash
+python3 -m unittest discover -s tests -p "test_*.py" -v
+```
+
+État actuel :
+
+- Tests exécutés : 51
+- Statut : OK
+- Les tests couvrent la génération `rules`, Gemini mocké, fallback, mode strict, absence de clé, JSON invalide, validation SQL, CTE `WITH ... SELECT`, interprétation locale, interprétation LLM et explication SQL.
+
+## 8. Points forts
+
+- Flux complet fonctionnel de la question au résultat.
+- Deux modes de génération SQL.
+- Gemini API réellement intégrée.
+- Fallback rules clair et contrôlé.
+- Validation SQL obligatoire avant exécution.
+- Tests unitaires nombreux et rapides.
+- Docker Compose simple pour la démonstration.
+- Documentation de démonstration présente.
+
+## 9. Limitations réelles
+
+- Le mode `llm` dépend de Gemini API.
+- Une clé API valide est nécessaire pour démontrer Gemini en conditions réelles.
+- Gemini peut retourner du JSON invalide ou incomplet.
+- Gemini peut produire une requête SQL incorrecte ou utilisant des colonnes inexistantes.
+- La validation SQL reste indispensable avant exécution.
+- Le validateur est basé sur des règles et regex, pas sur un parser SQL complet.
+- La visualisation automatique reste simple et dépend des types de colonnes retournés.
+- L'interprétation locale est volontairement synthétique.
+- L'interprétation LLM ne doit être considérée que comme une aide analytique.
+
+## 10. Commandes de remise recommandées
+
+```bash
+python3 -m py_compile app/app.py app/src/*.py
+python3 -m unittest discover -s tests -p "test_*.py" -v
+git status --short
+git check-ignore -v .env
+docker compose config
 docker compose up --build
 ```
 
-Puis ouvrir `http://localhost:8501`.
-
-### 8.2. Arrêter le prototype
-
-```bash
-docker compose down
-```
-
-### 8.3. Réinitialiser la base de données
+Pour réinitialiser la base :
 
 ```bash
 docker compose down -v
 docker compose up --build
 ```
 
-### 8.4. Mode de génération SQL
+## 11. Conclusion
 
-La variable d'environnement `SQL_GENERATION_MODE` contrôle le comportement :
-
-- `rules` : mode par défaut, génération par règles statiques.
-- `llm` : tentative de génération via `app/src/llm_sql_generator.py`.
-
-En mode `llm`, si la génération échoue ou est non reconnue, le flux retombe sur le mode `rules`.
-
-## 9. Points forts
-
-- Application Streamlit simple et fonctionnelle.
-- Système de questions pré-définies et d'historique de session.
-- Validation SQL sûre pour limiter les exécutions dangereuses.
-- Architecture LLM optionnelle implémentée sans dépendance externe.
-- Comportement résilient avec fallback vers les règles.
-- Base PostgreSQL initialisée automatiquement via Docker.
-- Tests unitaires simples pour le générateur et le validateur.
-
-## 10. Tests et validation
-
-Tests ajoutés dans `tests/test_sql_components.py` :
-
-- génération SQL en mode `rules`
-- génération SQL en mode `llm`
-- fallback LLM vers `rules` en cas d'erreur
-- validation SQL refuse les requêtes non-SELECT
-- ajout automatique de `LIMIT` lorsque nécessaire
-
-Découverte et exécution des tests :
-
-- `python3 -m unittest discover -s tests -p "test_*.py" -v`
-- 22 tests découverts
-- 22 tests réussis
-- 0 tests échoués
-- 0 erreurs
-
-Compilations Python exécutées :
-
-```bash
-python3 -m py_compile app/app.py app/src/sql_generator.py app/src/llm_sql_generator.py app/src/sql_explainer.py app/src/sql_validator.py app/src/result_interpreter.py app/src/query_executor.py
-```
-
-Commandes Docker validées :
-
-- `SQL_GENERATION_MODE=rules docker compose up --build`
-  - image construite
-  - services `db` et `app` démarrés
-  - `db` healthy
-  - `app` accessible sur `http://0.0.0.0:8501`
-
-- `SQL_GENERATION_MODE=llm GEMINI_API_KEY= docker compose up --build`
-  - image construite
-  - services démarrés
-  - fallback LLM vers rules couvert
-  - `app` accessible sur `http://0.0.0.0:8501`
-
-- `docker compose up --build`
-  - clé Gemini détectée dans `.env`
-  - image construite
-  - services démarrés
-  - `app` accessible sur `http://0.0.0.0:8501`
-
-## 11. Modifications récentes
-
-- `app/app.py` : questions prédéfinies, historique de session, messages d'erreur améliorés.
-- `app/src/sql_generator.py` : mode `rules` / `llm`, fallback automatique.
-- `app/src/llm_sql_generator.py` : intégration Gemini API via urllib, sans simulateur.
-- `app/src/result_interpreter.py` : interprétation francophone des résultats de DataFrame.
-- `app/src/sql_explainer.py` : explication en français des requêtes SQL générées.
-- `app/src/query_executor.py`, `app/src/db_connection.py` : import standardisé et exécution SQL.
-- `docs/schema_context.md` : contexte schéma pour LLM.
-- `docs/questions_tests.md` : plan de tests de questions SQL.
-- `tests/test_sql_components.py` : tests unitaires de base.
-- `tests/test_llm_sql_generator.py` : tests unitaires Gemini JSON valide, invalide et gestion d'absence de clé.
-- `tests/test_result_interpreter.py` : tests unitaires d’interprétation de données.
-- `tests/test_sql_explainer.py` : tests unitaires d’explication SQL.
-
-## 12. Limitations et pistes d'évolution
-
-- L'intégration LLM reste préparatoire et n'utilise pas de vraie API.
-- Le générateur actuel couvre un ensemble limité de questions.
-- L'interprétation des résultats reste simpliste.
-- Il est recommandé d'ajouter du parsing SQL et des tests d'intégration.
-
-## 13. Conclusion
-
-La version actuelle est stabilisée et cohérente. Le projet garde une architecture simple tout en étant prêt pour une future évolution vers un générateur SQL plus intelligent.
+Le projet est prêt pour une remise universitaire après validation manuelle finale de la démonstration Docker et, si possible, d'un appel Gemini réel. L'architecture reste volontairement simple, mais couvre le cycle complet : question utilisateur, génération SQL, validation, exécution PostgreSQL, résultats, interprétation et visualisation.

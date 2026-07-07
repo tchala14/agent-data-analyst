@@ -1,6 +1,6 @@
 # Contexte de schéma pour la génération SQL
 
-Ce document décrit la structure de la base de données utilisée par le prototype. Il sert de référence pour l'intégration future d'un moteur de génération SQL basé sur un modèle LLM.
+Ce document décrit la structure de la base de données utilisée par le prototype. Il sert de référence au mode `llm` Gemini pour la génération SQL.
 
 ## Tables principales
 

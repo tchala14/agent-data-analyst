@@ -28,12 +28,51 @@ class TestSqlValidator(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("Mot-cle interdit", msg)
 
+    def test_with_containing_update_rejected(self):
+        sql = "WITH u AS (UPDATE customers SET city = 'Paris' RETURNING *) SELECT * FROM u"
+        ok, msg = validate_sql(sql)
+        self.assertFalse(ok)
+        self.assertIn("Mot-cle interdit", msg)
+
+    def test_replace_rejected(self):
+        ok, msg = validate_sql("SELECT REPLACE(customer_name, 'a', 'b') FROM customers")
+        self.assertFalse(ok)
+        self.assertIn("REPLACE", msg)
+
+    def test_grant_rejected(self):
+        ok, msg = validate_sql("GRANT SELECT ON customers TO stage_user")
+        self.assertFalse(ok)
+
+    def test_revoke_rejected(self):
+        ok, msg = validate_sql("REVOKE SELECT ON customers FROM stage_user")
+        self.assertFalse(ok)
+
     def test_drop_rejected(self):
         ok, msg = validate_sql("DROP TABLE customers")
         self.assertFalse(ok)
 
+    def test_insert_rejected(self):
+        ok, msg = validate_sql("INSERT INTO customers(customer_name) VALUES ('x')")
+        self.assertFalse(ok)
+
+    def test_delete_rejected(self):
+        ok, msg = validate_sql("DELETE FROM customers")
+        self.assertFalse(ok)
+
     def test_update_rejected(self):
         ok, msg = validate_sql("UPDATE customers SET name='x'")
+        self.assertFalse(ok)
+
+    def test_alter_rejected(self):
+        ok, msg = validate_sql("ALTER TABLE customers ADD COLUMN test TEXT")
+        self.assertFalse(ok)
+
+    def test_truncate_rejected(self):
+        ok, msg = validate_sql("TRUNCATE TABLE customers")
+        self.assertFalse(ok)
+
+    def test_create_rejected(self):
+        ok, msg = validate_sql("CREATE TABLE test(id INT)")
         self.assertFalse(ok)
 
     def test_multiple_statements_rejected(self):

@@ -18,6 +18,10 @@ def main() -> int:
         print("Erreur : GEMINI_API_KEY n'est pas défini.")
         return 1
 
+    model = os.getenv("GEMINI_MODEL", "gemini-2.5-flash-lite")
+    print("GEMINI_API_KEY est définie.")
+    print(f"gemini_model: {model}")
+
     question = "Quel est le chiffre d'affaires par mois ?"
     try:
         sql = generate_sql_with_llm(question, SCHEMA_CONTEXT)
