@@ -39,3 +39,16 @@ docker compose up --build
 - `source_reelle = rules_fallback` si Gemini échoue et que le fallback est autorisé.
 - `interpretation_source = gemini_api` lorsque l'interprétation LLM fonctionne.
 - Aucun secret ne doit apparaître dans l'interface ou les logs de démonstration.
+
+## Validation manuelle du mode LLM Gemini
+
+Le mode SQL_GENERATION_MODE=llm a été testé manuellement dans l’interface Streamlit avec une clé Gemini valide. 
+Les métadonnées affichées dans l’application ont confirmé que la génération SQL provenait de Gemini API avec :
+- source_reelle = gemini_api
+- fallback_utilise = non
+
+L’interprétation analytique LLM a également été testée manuellement avec :
+- interpretation_source = gemini_api
+- interpretation_fallback_used = non
+
+Les requêtes générées par Gemini ont continué à passer par le module de validation SQL avant exécution.
